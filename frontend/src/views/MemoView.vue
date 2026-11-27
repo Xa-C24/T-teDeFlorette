@@ -11,6 +11,7 @@ import {
 } from "../services/api";
 import { currentTheme } from "../theme";
 import { formatDisplayDate } from "../utils/date";
+import { createAutosaveQueue } from "../utils/autosave";
 import {
   CATCHALL_BACKUP_STORAGE_KEY,
   CATCHALL_BACKUP_TIMESTAMP_KEY,
@@ -50,7 +51,6 @@ const errorMessage = ref("");
 const isMemoOpen = ref(false);
 const memoTextareaRef = ref(null);
 const taskInputRef = ref(null);
-let autoSaveDebounceTimer = null;
 let saveFeedbackTimer = null;
 let loadMemoRequestId = 0;
 
@@ -174,13 +174,10 @@ function persistCatchallBackup(content) {
   window.localStorage.setItem(CATCHALL_BACKUP_TIMESTAMP_KEY, new Date().toISOString());
 }
 
-function clearPendingAutoSave() {
-  if (!autoSaveDebounceTimer) {
-    return;
-  }
+const autosaveQueue = createAutosaveQueue(() => persistMemoNow());
 
-  window.clearTimeout(autoSaveDebounceTimer);
-  autoSaveDebounceTimer = null;
+function clearPendingAutoSave() {
+  autosaveQueue.cancel();
 }
 
 async function loadMemo() {
@@ -257,10 +254,10 @@ async function syncOpenStateFromRoute() {
   }
 }
 
-async function persistMemo(options = {}) {
+async function persistMemoNow(options = {}) {
   const { returnToCalendar = false } = options;
 
-  if (saving.value || loading.value) {
+  if (loading.value) {
     return;
   }
 
@@ -315,6 +312,10 @@ async function persistMemo(options = {}) {
   }
 }
 
+function persistMemo(options = {}) {
+  return autosaveQueue.run(() => persistMemoNow(options));
+}
+
 function queueAutoSave() {
   if (loading.value) {
     return;
@@ -324,14 +325,7 @@ function queueAutoSave() {
     persistCatchallBackup(serializeMemoContent());
   }
 
-  if (autoSaveDebounceTimer) {
-    clearPendingAutoSave();
-  }
-
-  autoSaveDebounceTimer = window.setTimeout(() => {
-    autoSaveDebounceTimer = null;
-    persistMemo();
-  }, 900);
+  autosaveQueue.schedule();
 }
 
 function addTask() {
